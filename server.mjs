@@ -63,8 +63,16 @@ export function createApp({fetchImpl=fetch,ollamaBase='http://127.0.0.1:11434'}=
     if(req.headers.host!==HOST+':'+req.socket.localPort){send(res,403,{error:'INVALID_HOST'});return}
     let path;
     try{path=new URL(req.url,origin).pathname;}catch{send(res,400,{error:'BAD_URL'});return}
-    // Reject query strings to keep the interface's request surface narrow.
-    if(req.url.includes('?')){send(res,400,{error:'QUERY_NOT_SUPPORTED'});return}
+    // Browsers can append navigation parameters (including an empty "?").
+    // Canonicalize only the public homepage; never accept query strings on APIs.
+    if(req.url.includes('?')){
+      if(req.method==='GET'&&path==='/'){
+        res.writeHead(302,{'location':'/','cache-control':'no-store',
+          'x-content-type-options':'nosniff','referrer-policy':'no-referrer'});
+        res.end();return;
+      }
+      send(res,400,{error:'QUERY_NOT_SUPPORTED'});return;
+    }
     try{
       if(req.method==='GET'&&ALLOWED_FILES.has(path)){
         const [file,mime]=ALLOWED_FILES.get(path);
