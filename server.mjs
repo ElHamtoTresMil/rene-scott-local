@@ -63,8 +63,16 @@ export function createApp({fetchImpl=fetch,ollamaBase='http://127.0.0.1:11434'}=
     if(req.headers.host!==HOST+':'+req.socket.localPort){send(res,403,{error:'INVALID_HOST'});return}
     let path;
     try{path=new URL(req.url,origin).pathname;}catch{send(res,400,{error:'BAD_URL'});return}
-    // Reject query strings to keep the interface's request surface narrow.
-    if(req.url.includes('?')){send(res,400,{error:'QUERY_NOT_SUPPORTED'});return}
+    // Browsers can append navigation parameters (including an empty "?").
+    // Canonicalize only the public homepage; never accept query strings on APIs.
+    if(req.url.includes('?')){
+      if(req.method==='GET'&&path==='/'){
+        res.writeHead(302,{'location':'/','cache-control':'no-store',
+          'x-content-type-options':'nosniff','referrer-policy':'no-referrer'});
+        res.end();return;
+      }
+      send(res,400,{error:'QUERY_NOT_SUPPORTED'});return;
+    }
     try{
       if(req.method==='GET'&&ALLOWED_FILES.has(path)){
         const [file,mime]=ALLOWED_FILES.get(path);
@@ -91,17 +99,24 @@ export function createApp({fetchImpl=fetch,ollamaBase='http://127.0.0.1:11434'}=
         const messages=validateMessages(body.messages);
         const out=await fetchImpl(ollamaBase+'/api/chat',{
           method:'POST',headers:{'content-type':'application/json'},
-          body:JSON.stringify({model:body.model,messages,stream:false}),
-          signal:AbortSignal.timeout(90000)
+          body:JSON.stringify({model:body.model,messages,stream:false,
+            // Some Qwen 3.x releases return thinking but no final content unless disabled.
+            ...(/^qwen3(?:\.[0-9]+)?(?::|[-/]|$)/i.test(body.model)?{think:false}:{}),
+            options:{num_predict:512}}),
+          signal:AbortSignal.timeout(120000)
         });
         if(!out.ok)throw fail(502,'OLLAMA_REQUEST_FAILED');
-        const text=(await out.json())?.message?.content;
+        const result=await out.json();
+        const text=result?.message?.content;
+        if((typeof text!=='string'||!text.trim())&&typeof result?.message?.thinking==='string'&&result.message.thinking.trim())
+          throw fail(502,'OLLAMA_THINKING_ONLY');
         if(typeof text!=='string'||!text.trim()||text.length>1048576)throw fail(502,'OLLAMA_INVALID_RESPONSE');
         send(res,200,{model:body.model,text,provider:'ollama-local'});return;
       }
       send(res,404,{error:'NOT_FOUND'});
     }catch(e){
-      send(res,e.status||503,{error:e.status?e.message:'LOCAL_SERVICE_UNAVAILABLE'});
+      const timedOut=e?.name==='TimeoutError'||e?.name==='AbortError';
+      send(res,e.status||(timedOut?504:503),{error:e.status?e.message:(timedOut?'OLLAMA_TIMEOUT':'LOCAL_SERVICE_UNAVAILABLE')});
     }
   });
 }
