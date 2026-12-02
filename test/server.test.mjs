@@ -89,3 +89,19 @@ test('Ollama timeout returns an explicit 504 diagnosis',async t=>{
  const res=await f.post();assert.equal(res.status,504);
  assert.deepEqual(await res.json(),{error:'OLLAMA_TIMEOUT'});
 });
+
+test('homepage safely removes Safari-style URL queries while APIs still reject queries',async t=>{
+ const f=await live(t);
+ for(const path of ['/?', '/?utm_source=safari', '/?q=hola']){
+  const res=await fetch(f.url+path,{redirect:'manual'});
+  assert.equal(res.status,302);
+  assert.equal(res.headers.get('location'),'/');
+ }
+ assert.equal((await fetch(f.url+'/?utm_source=safari')).status,200);
+ for(const path of ['/api/status?utm_source=safari','/api/session?q=secret','/app.js?v=1']){
+  const res=await fetch(f.url+path);
+  assert.equal(res.status,400);
+  assert.deepEqual(await res.json(),{error:'QUERY_NOT_SUPPORTED'});
+ }
+ assert.equal(f.calls.length,0);
+});
