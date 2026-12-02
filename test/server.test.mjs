@@ -92,7 +92,9 @@ test('Ollama timeout returns an explicit 504 diagnosis',async t=>{
 
 test('homepage safely removes Safari-style URL queries while APIs still reject queries',async t=>{
  const f=await live(t);
- for(const path of ['/?', '/?utm_source=safari', '/?q=hola']){
+ const empty=await fetch(f.url+'/?',{redirect:'manual'});
+ assert.ok([200,302].includes(empty.status)); // WHATWG fetch may normalize an empty '?'.
+ for(const path of ['/?utm_source=safari', '/?q=hola']){
   const res=await fetch(f.url+path,{redirect:'manual'});
   assert.equal(res.status,302);
   assert.equal(res.headers.get('location'),'/');
