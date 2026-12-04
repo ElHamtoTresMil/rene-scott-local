@@ -81,5 +81,5 @@ export function validateSiwcCallback(attempt,callbackUrl,{now=Date.now()}={}){
   // signature, issuer, audience, nonce and scopes before storing a grant.
   return Object.freeze({status:'unverified-code',code:url.searchParams.get('code'),
     clientId,codeVerifier:attempt.verifier,redirectUri:attempt.redirectUri,
-    resource:RESOURCE,expectedNonce:attempt.nonce});
+    resource:RESOURCE,expectedNonce:attempt.nonce,planUsage:attempt.planUsage===true});
 }
