@@ -111,3 +111,21 @@ test('subject switch, revoked session, invalid JWT and rejected endpoint never c
  await assert.rejects(finalize(revoked),{code:'SESSION_REQUIRED'});
  assert.equal(revoked.calls.length,0);
 });
+
+test('even a granted plan scope is denied when local user did not opt in',async()=>{
+ const f=mock({scope:'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'});
+ const result=await finalize(f,{pending:{...pending,planUsage:false}});
+ assert.equal(result.status,'verified');
+ assert.equal(result.planAuthorized,false);
+});
+
+test('logging out after starting token exchange invalidates the result',async()=>{
+ const f=mock();
+ const original=f.fetcher;
+ f.fetcher=async(url,opts)=>{
+  if(url.endsWith('/oauth/token'))f.close();
+  return original(url,opts);
+ };
+ await assert.rejects(finalize(f),{code:'SESSION_REVOKED'});
+ assert.equal(f.calls.length,1);
+});
