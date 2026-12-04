@@ -36,7 +36,7 @@ test('callback requires exact path, host, state, non-expired attempt and issued 
  const good=returnUrl(a,{code:'synthetic_code_123456',client_id:'oaiapp_fixture_1'});
  assert.deepEqual(validateSiwcCallback(a,good,{now:1010}),{
   status:'unverified-code',code:'synthetic_code_123456',clientId:'oaiapp_fixture_1',
-  codeVerifier:a.verifier,redirectUri:a.redirectUri,resource:'https://api.openai.com/v1',expectedNonce:a.nonce
+  codeVerifier:a.verifier,redirectUri:a.redirectUri,resource:'https://api.openai.com/v1',expectedNonce:a.nonce,planUsage:false
  });
  assert.throws(()=>validateSiwcCallback(a,returnUrl(a,{code:'synthetic_code_123456',client_id:'dynamic_agent_client'}),{now:1010}),{code:'ISSUED_CLIENT_REQUIRED'});
  assert.throws(()=>validateSiwcCallback(a,good.replace('127.0.0.1','localhost'),{now:1010}),{code:'INVALID_CALLBACK_URI'});
