@@ -1,6 +1,7 @@
 // Build only for a reviewed, appropriately signed macOS helper. No fallback.
 import Foundation
 import Security
+import LocalAuthentication
 
 let maxBytes = 65_536
 let service = "net.renescott.local.siwc.v1"
@@ -26,13 +27,15 @@ guard CommandLine.arguments.count == 1,
       let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       let op = req["op"] as? String, let key = req["key"] as? String,
       key.utf8.count == 64, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { stop() }
+let authenticationContext = LAContext()
+authenticationContext.interactionNotAllowed = true
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrService as String: service,
     kSecAttrAccount as String: key,
     kSecUseDataProtectionKeychain as String: true,
     kSecAttrSynchronizable as String: false,
-    kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail
+    kSecUseAuthenticationContext as String: authenticationContext
 ]
 switch op {
 case "read":
@@ -51,8 +54,7 @@ case "write":
     guard let record = req["record"] as? [String: Any],
           let bytes = try? JSONSerialization.data(withJSONObject: record), bytes.count <= maxBytes else { stop() }
     var attributes = query
-    // Authentication UI is a search option, not a stored item attribute.
-    attributes.removeValue(forKey: kSecUseAuthenticationUI as String)
+    // Keep the noninteractive LAContext for add as well as search/update/delete.
     attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
     attributes[kSecValueData as String] = bytes
     let status = SecItemAdd(attributes as CFDictionary, nil)
