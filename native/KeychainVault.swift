@@ -4,8 +4,19 @@ import Security
 import LocalAuthentication
 
 let maxBytes = 65_536
+#if RENE_SCOTT_KEYCHAIN_QA
+let service = "net.renescott.local.siwc.qa.v1"
+#else
 let service = "net.renescott.local.siwc.v1"
-func stop() -> Never { exit(1) }
+#endif
+func stop(_ status: OSStatus? = nil) -> Never {
+    #if RENE_SCOTT_KEYCHAIN_QA
+    if let status = status {
+        FileHandle.standardError.write(Data("KEYCHAIN_QA_OSSTATUS=\(status)\n".utf8))
+    }
+    #endif
+    exit(1)
+}
 func reply(_ value: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: value), data.count <= maxBytes else { stop() }
     FileHandle.standardOutput.write(data)
@@ -27,6 +38,11 @@ guard CommandLine.arguments.count == 1,
       let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       let op = req["op"] as? String, let key = req["key"] as? String,
       key.utf8.count == 64, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { stop() }
+#if RENE_SCOTT_KEYCHAIN_QA
+guard req["qa"] as? Bool == true else { stop() }
+#else
+guard req["qa"] == nil else { stop() }
+#endif
 let authenticationContext = LAContext()
 authenticationContext.interactionNotAllowed = true
 let query: [String: Any] = [
@@ -46,7 +62,8 @@ case "read":
     let status = SecItemCopyMatching(search as CFDictionary, &item)
     if status == errSecItemNotFound { reply(["ok": true, "record": NSNull()]) }
     else {
-        guard status == errSecSuccess, let bytes = item as? Data, bytes.count <= maxBytes,
+        guard status == errSecSuccess else { stop(status) }
+        guard let bytes = item as? Data, bytes.count <= maxBytes,
               let record = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else { stop() }
         reply(["ok": true, "record": record])
     }
@@ -61,12 +78,13 @@ case "write":
     if status == errSecDuplicateItem {
         let update: [String: Any] = [kSecValueData as String: bytes,
           kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        guard SecItemUpdate(query as CFDictionary, update as CFDictionary) == errSecSuccess else { stop() }
-    } else if status != errSecSuccess { stop() }
+        let updateStatus = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        guard updateStatus == errSecSuccess else { stop(updateStatus) }
+    } else if status != errSecSuccess { stop(status) }
     reply(["ok": true])
 case "remove":
     let status = SecItemDelete(query as CFDictionary)
-    guard status == errSecSuccess || status == errSecItemNotFound else { stop() }
+    guard status == errSecSuccess || status == errSecItemNotFound else { stop(status) }
     reply(["ok": true])
 default: stop()
 }
